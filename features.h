@@ -6,7 +6,8 @@
 
 #ifndef FEATURES_H
 #define FEATURES_H
-
+// Προσθήκη στα includes του features.h:
+#include <unordered_map>
 #include <string>
 #include <vector>
 #include <opencv2/opencv.hpp>
@@ -53,5 +54,6 @@ struct SiftData {
 };
 
 SiftData extract_sift_full(const std::string& image_path);
-
+bool save_sift_cache(const std::string& cache_file, const std::unordered_map<std::string, SiftData>& sift_map);
+bool load_sift_cache(const std::string& cache_file, std::unordered_map<std::string, SiftData>& sift_map);
 #endif // FEATURES_H
