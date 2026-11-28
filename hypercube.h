@@ -34,7 +34,7 @@ int k_proj;             // Διάσταση υπερκύβου / πλήθος σ
     struct HashFunc {
         std::vector<float> v;  // Τυχαίο διάνυσμα προβολής διαστάσεων dim, v ~ N(0, 1).
         float t;               // Τυχαία ομοιόμορφη μετατόπιση, t ~ U(0, w).   };
-
+    };
     std::vector<HashFunc> functions;    // Πίνακας με τις k_proj συναρτήσεις προβολής.
     // Χαρτογράφηση f_i: h_i -> {0, 1}
     mutable std::vector<std::map<int, int>> f_mappings;

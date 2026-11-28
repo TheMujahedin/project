@@ -23,7 +23,7 @@
 //
 // a Δείκτης στο πρώτο υποδιάνυσμα.
 // b Δείκτης στο δεύτερο υποδιάνυσμα (συνήθως centroid κωδικολογίου).
-/@param d Το μήκος του υποδιανύσματος (d_sub = dim / M).
+//@param d Το μήκος του υποδιανύσματος (d_sub = dim / M).
 //return float Η τετραγωνική απόσταση ||a - b||^2.
 //
 static float dist_sq_sub(const float* a, const float* b, int d) {
