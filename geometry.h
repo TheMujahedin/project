@@ -1,42 +1,44 @@
 #ifndef GEOMETRY_H
 #define GEOMETRY_H
 
-#include "features.h"
-#include <Eigen/Dense>
 #include <vector>
-#include <utility>
 #include <random>
+#include <opencv2/core.hpp>
+#include <Eigen/Dense>
+#include "dataset.h"
 
+// Αντιστοίχιση SIFT μεταξύ εικόνας ερωτήματος (query) και υποψήφιας εικόνας (target)
 struct Match {
-    int query_idx;
-    int target_idx;
-    double dist1;
-    double dist2;
+    int query_idx;   // Δείκτης keypoint στην query εικόνα
+    int target_idx;  // Δείκτης keypoint στην target εικόνα
+    double d1;       // Απόσταση πλησιέστερου γείτονα
+    double d2;       // Απόσταση 2ου πλησιέστερου γείτονα
 };
 
+// Αποτέλεσμα γεωμετρικής επαλήθευσης ζεύγους εικόνων μέσω RANSAC + Normalized DLT
 struct VerificationResult {
-    bool valid = false;
-    Eigen::Matrix3d H = Eigen::Matrix3d::Identity();
-    int inliers = 0;
-    double median_error = -1.0; // -1.0 σημαίνει NA
-    std::vector<int> inlier_indices;
+    bool valid = false;                                         // true αν βρέθηκε έγκυρη ομογραφία με >= 4 inliers
+    Eigen::Matrix3d H = Eigen::Matrix3d::Identity();            // Εκτιμώμενος πίνακας ομογραφίας 3x3
+    int inliers = 0;                                            // Πλήθος τελικών γεωμετρικών inliers (m)
+    double median_error = std::numeric_limits<double>::max();   // Διάμεσο σφάλμα επαναπροβολής (px) στα inliers
+    std::vector<int> inlier_indices;                            // Δείκτες inliers επί των αρχικών matches
 };
 
-// Αντιστοίχιση SIFT descriptors με Ευκλείδεια απόσταση και κριτήριο Lowe (d1 < rho * d2)
+// Αντιστοίχιση descriptors με κριτήριο λόγου Lowe (d1 < rho * d2)
 std::vector<Match> match_descriptors_lowe(
     const cv::Mat& desc_query,
     const cv::Mat& desc_target,
     double rho
 );
 
-// Υπολογισμός ομογραφίας με κανονικοποιημένο DLT και SVD (Eigen)
+// Υπολογισμός ομογραφίας 3x3 μέσω κανονικοποιημένου Direct Linear Transform (Normalized DLT)
 bool compute_normalized_dlt(
     const std::vector<Eigen::Vector2d>& src_pts,
     const std::vector<Eigen::Vector2d>& dst_pts,
     Eigen::Matrix3d& H_out
 );
 
-// Εκτέλεση RANSAC (με προαιρετικό adaptive όριο) και Refit πάνω στα inliers
+// Εκτίμηση ομογραφίας και inliers με προσαρμοστικό RANSAC (4-point Normalized DLT + refit)
 VerificationResult verify_pair_ransac(
     const SiftData& query_sift,
     const SiftData& target_sift,
@@ -48,7 +50,7 @@ VerificationResult verify_pair_ransac(
     std::mt19937& rng
 );
 
-// Υπολογισμός Corner Error (σε pixels) για την αξιολόγηση έναντι της H_GT
+// Αξιολόγηση γεωμετρικής ακρίβειας ομογραφίας H_est έναντι της ground-truth H_gt στις 4 γωνίες
 double compute_corner_error(
     const Eigen::Matrix3d& H_est,
     const Eigen::Matrix3d& H_gt,

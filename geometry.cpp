@@ -6,11 +6,12 @@
 
 namespace {
 
-constexpr double EPS_NUM = 1e-12;
-constexpr double EPS_DIST = 1e-6;
-constexpr double EPS_AREA = 1e-3; // Ελάχιστο εμβαδόν τριγώνου (σε px^2) για μη συνευθειακά σημεία
+// Σταθερές αριθμητικής ευστάθειας και γεωμετρικών φίλτρων
+constexpr double EPS_NUM = 1e-12;  // Αποφυγή διαίρεσης με μηδέν / ιδιαζόντων πινάκων
+constexpr double EPS_DIST = 1e-6;  // Ελάχιστη ευκλείδεια απόσταση (px) για διακριτά σημεία
+constexpr double EPS_AREA = 1e-3;  // Ελάχιστο εμβαδόν τριγώνου (px^2) για μη συνευθειακότητα
 
-// Έλεγχος πεπερασμένων στοιχείων πίνακα 3x3
+// Ελέγχει αν όλα τα στοιχεία ενός πίνακα 3x3 είναι πεπερασμένα (όχι NaN ή Inf)
 bool is_finite_matrix(const Eigen::Matrix3d& M) {
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
@@ -20,14 +21,15 @@ bool is_finite_matrix(const Eigen::Matrix3d& M) {
     return true;
 }
 
-// 2x εμβαδόν τριγώνου (p1, p2, p3)
+// Υπολογίζει το διπλάσιο εμβαδόν του τριγώνου (p1, p2, p3) μέσω εξωτερικού γινομένου 2D
 double twice_triangle_area(const Eigen::Vector2d& p1, const Eigen::Vector2d& p2, const Eigen::Vector2d& p3) {
     return std::abs((p2.x() - p1.x()) * (p3.y() - p1.y()) - (p2.y() - p1.y()) * (p3.x() - p1.x()));
 }
 
-// Έλεγχος ότι 4 σημεία δεν περιέχουν διπλότυπα, συνευθειακές τριάδες ή σχεδόν εκφυλισμένη διάταξη
+// Επικυρώνει ότι 4 επιλεγμένα σημεία αποτελούν έγκυρο τετράπλευρο γενικής θέσης:
+// 1. Δεν υπάρχουν ταυτόσημα/διπλότυπα σημεία
+// 2. Καμία τριάδα από τις 4 δυνατές (4 ανά 3) δεν είναι συνευθειακή
 bool is_valid_quad(const Eigen::Vector2d pts[4]) {
-    // 1. Έλεγχος για επαναλαμβανόμενα / σχεδόν ταυτόσημα σημεία
     for (int i = 0; i < 4; ++i) {
         for (int j = i + 1; j < 4; ++j) {
             if ((pts[i] - pts[j]).norm() < EPS_DIST) {
@@ -35,7 +37,6 @@ bool is_valid_quad(const Eigen::Vector2d pts[4]) {
             }
         }
     }
-    // 2. Έλεγχος όλων των τριάδων (4 ανά 3 = 4 τριάδες) για συνευθειακότητα
     const int triplets[4][3] = {{0, 1, 2}, {0, 1, 3}, {0, 2, 3}, {1, 2, 3}};
     for (int t = 0; t < 4; ++t) {
         double area2 = twice_triangle_area(pts[triplets[t][0]], pts[triplets[t][1]], pts[triplets[t][2]]);
@@ -46,7 +47,8 @@ bool is_valid_quad(const Eigen::Vector2d pts[4]) {
     return true;
 }
 
-// Έλεγχος διατήρησης προσανατολισμού (orientation preserving) για την αποφυγή twisted/εκφυλισμένων ομογραφιών
+// Ελέγχει τη διατήρηση προσανατολισμού (orientation preserving) για όλες τις τριάδες σημείων.
+// Απορρίπτει ανεστραμμένες ("twisted") ομογραφίες που δεν αντιστοιχούν σε φυσικό επίπεδο μετασχηματισμό.
 bool preserves_orientation(const Eigen::Vector2d src[4], const Eigen::Vector2d dst[4]) {
     auto cross_sign = [](const Eigen::Vector2d& a, const Eigen::Vector2d& b, const Eigen::Vector2d& c) {
         double v = (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x());
@@ -63,7 +65,8 @@ bool preserves_orientation(const Eigen::Vector2d src[4], const Eigen::Vector2d d
     return true;
 }
 
-// Κατασκευή πίνακα κανονικοποίησης T (κέντρο βάρους στην αρχή, μέση απόσταση = sqrt(2))
+// Κατασκευάζει τον πίνακα κανονικοποίησης Hartley T (3x3):
+// Μεταφέρει το κέντρο βάρους των σημείων στο (0,0) και κλιμακώνει ώστε η μέση απόσταση να ισούται με sqrt(2).
 bool compute_normalization_matrix(const std::vector<Eigen::Vector2d>& pts, Eigen::Matrix3d& T_out) {
     if (pts.empty()) return false;
 
@@ -91,7 +94,7 @@ bool compute_normalization_matrix(const std::vector<Eigen::Vector2d>& pts, Eigen
     return is_finite_matrix(T_out);
 }
 
-// Έλεγχος αριθμητικής εγκυρότητας και αντιστρεψιμότητας μιας ομογραφίας H
+// Ελέγχει ότι η ομογραφία H είναι πεπερασμένη, αντιστρέψιμη (det != 0) και καλά εξαρτημένη (condition number <= 1e12)
 bool is_valid_homography(const Eigen::Matrix3d& H) {
     if (!is_finite_matrix(H)) return false;
     double det = H.determinant();
@@ -100,13 +103,14 @@ bool is_valid_homography(const Eigen::Matrix3d& H) {
     Eigen::JacobiSVD<Eigen::Matrix3d> svd(H);
     const auto& s = svd.singularValues();
     if (s(2) < EPS_NUM || (s(0) / s(2)) > 1e12) {
-        return false; // Πολύ κακός δείκτης κατάστασης (σχεδόν ιδιάζων πίνακας)
+        return false;
     }
     return true;
 }
 
 } // namespace
 
+// Αντιστοίχιση 128-διάστατων SIFT descriptors με 2-NN αναζήτηση και κριτήριο λόγου Lowe (d1 < rho * d2)
 std::vector<Match> match_descriptors_lowe(
     const cv::Mat& desc_query,
     const cv::Mat& desc_target,
@@ -127,6 +131,7 @@ std::vector<Match> match_descriptors_lowe(
         double best_d2_sq = std::numeric_limits<double>::max();
         int best_idx = -1;
 
+        // Εύρεση 1ου (best_d1) και 2ου (best_d2) πλησιέστερου γείτονα σε ευκλείδεια απόσταση
         for (int j = 0; j < n_t; ++j) {
             const float* t_ptr = desc_target.ptr<float>(j);
             double dist_sq = 0.0;
@@ -144,6 +149,7 @@ std::vector<Match> match_descriptors_lowe(
             }
         }
 
+        // Φιλτράρισμα αμφίβολων αντιστοιχίσεων μέσω του λόγου Lowe
         if (best_idx != -1 && best_d2_sq > EPS_NUM) {
             double d1 = std::sqrt(best_d1_sq);
             double d2 = std::sqrt(best_d2_sq);
@@ -156,6 +162,8 @@ std::vector<Match> match_descriptors_lowe(
     return matches;
 }
 
+// Εκτίμηση ομογραφίας H (3x3) μέσω Normalized Direct Linear Transform (Normalized DLT)
+// Για n >= 4 ζεύγη σημείων (x_i -> x'_i), επιλύει το ομογενές σύστημα A*h = 0 μέσω SVD
 bool compute_normalized_dlt(
     const std::vector<Eigen::Vector2d>& src_pts,
     const std::vector<Eigen::Vector2d>& dst_pts,
@@ -164,11 +172,13 @@ bool compute_normalized_dlt(
     const size_t n = src_pts.size();
     if (n < 4 || n != dst_pts.size()) return false;
 
+    // Βήμα 1: Κανονικοποίηση συντεταγμένων Hartley για αριθμητική ευστάθεια
     Eigen::Matrix3d T, T_prime;
     if (!compute_normalization_matrix(src_pts, T) || !compute_normalization_matrix(dst_pts, T_prime)) {
         return false;
     }
 
+    // Βήμα 2: Κατασκευή του γραμμικού συστήματος A (2n x 9) στις κανονικοποιημένες συντεταγμένες
     Eigen::MatrixXd A(2 * n, 9);
     for (size_t i = 0; i < n; ++i) {
         Eigen::Vector3d p_h(src_pts[i].x(), src_pts[i].y(), 1.0);
@@ -184,8 +194,9 @@ bool compute_normalized_dlt(
         A.row(2 * i + 1) <<  0.0,  0.0,  0.0, -x, -y, -1.0, v * x, v * y, v;
     }
 
+    // Βήμα 3: Λύση ελαχίστων τετραγώνων via SVD (τελευταία στήλη του V)
     Eigen::JacobiSVD<Eigen::MatrixXd> svd(A, Eigen::ComputeFullV);
-    Eigen::VectorXd h = svd.matrixV().col(8); // Δεξιό ιδιάζον διάνυσμα μικρότερης ιδιάζουσας τιμής
+    Eigen::VectorXd h = svd.matrixV().col(8);
 
     Eigen::Matrix3d H_n;
     H_n << h(0), h(1), h(2),
@@ -194,10 +205,10 @@ bool compute_normalized_dlt(
 
     if (!is_valid_homography(H_n)) return false;
 
+    // Βήμα 4: Αποκανονικοποίηση H = T'^{-1} * H_n * T και κανονικοποίηση ως προς H(2,2)
     H_out = T_prime.inverse() * H_n * T;
     if (!is_valid_homography(H_out)) return false;
 
-    // Κανονικοποίηση κλίμακας (αν H(2,2) != 0)
     if (std::abs(H_out(2, 2)) > EPS_NUM) {
         H_out /= H_out(2, 2);
     }
@@ -205,6 +216,8 @@ bool compute_normalized_dlt(
     return is_valid_homography(H_out);
 }
 
+// Πλήρης αγωγός γεωμετρικής επαλήθευσης ζεύγους εικόνων:
+// Lowe matching -> Adaptive RANSAC (4-point Normalized DLT) -> Refit στα τελικά inliers
 VerificationResult verify_pair_ransac(
     const SiftData& query_sift,
     const SiftData& target_sift,
@@ -219,7 +232,7 @@ VerificationResult verify_pair_ransac(
     std::vector<Match> matches = match_descriptors_lowe(query_sift.descriptors, target_sift.descriptors, rho);
     const size_t M = matches.size();
     if (M < 4) {
-        return res; // Αποτυχία (< 4 αντιστοιχίσεις)
+        return res; // Απαιτούνται τουλάχιστον 4 αντιστοιχίσεις για 8 βαθμούς ελευθερίας
     }
 
     std::vector<Eigen::Vector2d> all_src(M), all_dst(M);
@@ -238,10 +251,11 @@ VerificationResult verify_pair_ransac(
     std::uniform_int_distribution<size_t> dist(0, M - 1);
     int iter = 0;
 
+    // Κύριος βρόχος RANSAC
     while (iter < N_iters) {
         ++iter;
 
-        // Επιλογή 4 διακριτών δεικτών
+        // Τυχαία δειγματοληψία 4 διακριτών αντιστοιχίσεων
         size_t idx[4];
         int picked = 0;
         int guard = 0;
@@ -267,7 +281,7 @@ VerificationResult verify_pair_ransac(
             sample_dst[k] = all_dst[idx[k]];
         }
 
-        // Έλεγχοι εκφυλισμένων τετράδων
+        // Απόρριψη εκφυλισμένων/συνευθειακών τετράδων ή αντεστραμμένου προσανατολισμού
         if (!is_valid_quad(sample_src) || !is_valid_quad(sample_dst) || !preserves_orientation(sample_src, sample_dst)) {
             continue;
         }
@@ -280,7 +294,7 @@ VerificationResult verify_pair_ransac(
             continue;
         }
 
-        // Αξιολόγηση όλων των M αντιστοιχίσεων
+        // Υπολογισμός σφάλματος επαναπροβολής ||x'_i - pi(H * x_i)||_2 < tau για όλα τα M matches
         std::vector<int> current_inliers;
         std::vector<double> current_errors;
         current_inliers.reserve(M);
@@ -291,9 +305,7 @@ VerificationResult verify_pair_ransac(
             Eigen::Vector3d p_h(all_src[i].x(), all_src[i].y(), 1.0);
             Eigen::Vector3d proj = H_cand * p_h;
 
-            // Έλεγχος παρονομαστή κατά την προβολή
             if (!std::isfinite(proj.z()) || std::abs(proj.z()) < EPS_NUM) {
-                // Αν το ίδιο το δείγμα έχει μηδενικό παρονομαστή, η H είναι άκυρη
                 if (i == idx[0] || i == idx[1] || i == idx[2] || i == idx[3]) {
                     invalid_proj = true;
                     break;
@@ -318,16 +330,17 @@ VerificationResult verify_pair_ransac(
             std::nth_element(current_errors.begin(), current_errors.begin() + inlier_cnt / 2, current_errors.end());
             double med_err = current_errors[inlier_cnt / 2];
 
+            // Επιλογή καλύτερου μοντέλου με κριτήριο μέγιστων inliers και tie-breaker το διάμεσο σφάλμα
             if (inlier_cnt > best_inlier_count || (inlier_cnt == best_inlier_count && med_err < best_median_err)) {
                 best_inlier_count = inlier_cnt;
                 best_median_err = med_err;
                 best_inliers = std::move(current_inliers);
 
-                // Adaptive RANSAC ενημέρωση ορίου επαναλήψεων
+                // Προσαρμοστική ενημέρωση επαναλήψεων: T_new = ceil(log(1 - p) / log(1 - w^4))
                 if (adaptive) {
                     double w_hat = static_cast<double>(best_inlier_count) / static_cast<double>(M);
                     if (w_hat >= 1.0 - EPS_NUM) {
-                        N_iters = iter; // Όλα τα σημεία είναι inliers -> άμεσος τερματισμός
+                        N_iters = iter;
                     } else if (w_hat > EPS_NUM) {
                         double w4 = std::pow(w_hat, 4);
                         if (w4 > EPS_NUM) {
@@ -344,10 +357,10 @@ VerificationResult verify_pair_ransac(
     }
 
     if (best_inlier_count < 4) {
-        return res; // Δεν βρέθηκε έγκυρη υπόθεση
+        return res;
     }
 
-    // Refit πάνω στα m inliers της καλύτερης υπόθεσης
+    // Τελική επανεκτίμηση (Refit) με Normalized DLT πάνω στο σύνολο όλων των inliers
     std::vector<Eigen::Vector2d> refit_src, refit_dst;
     refit_src.reserve(best_inliers.size());
     refit_dst.reserve(best_inliers.size());
@@ -358,10 +371,10 @@ VerificationResult verify_pair_ransac(
 
     Eigen::Matrix3d H_refit;
     if (!compute_normalized_dlt(refit_src, refit_dst, H_refit)) {
-        return res; // Αποτυχία refit
+        return res;
     }
 
-    // Επανυπολογισμός τελικών inliers πάνω σε όλες τις M αρχικές αντιστοιχίσεις
+    // Επανυπολογισμός τελικών inliers και διάμεσου σφάλματος μετά το refit
     std::vector<int> final_inliers;
     std::vector<double> final_errors;
     final_inliers.reserve(M);
@@ -383,7 +396,7 @@ VerificationResult verify_pair_ransac(
     }
 
     if (final_inliers.size() < 4) {
-        return res; // Έγκυρη εκτίμηση απαιτεί τουλάχιστον 4 τελικά inliers
+        return res;
     }
 
     std::sort(final_errors.begin(), final_errors.end());
@@ -400,6 +413,8 @@ VerificationResult verify_pair_ransac(
     return res;
 }
 
+// Υπολογίζει το μέσο ευκλείδειο σφάλμα των 4 γωνιών της εικόνας αναφοράς (0,0), (w-1,0), (w-1,h-1), (0,h-1)
+// μεταξύ της εκτιμώμενης ομογραφίας H_est και της ground-truth H_gt
 double compute_corner_error(
     const Eigen::Matrix3d& H_est,
     const Eigen::Matrix3d& H_gt,
